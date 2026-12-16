@@ -44,11 +44,15 @@ OVpnAudit is an offline, read-only VPN server configuration auditor for OpenVPN 
 
 ## 🚀 Usage
 
-
 ```bash
-./OVpnAudit --scan -f sarif -o vpn.sarif
-./OVpnAudit --config /etc/openvpn/server.conf
-./OVpnAudit -r /mnt/image --fail-on high --json
+./OVpnAudit --scan
+./OVpnAudit --scan --root /mnt/image
+./OVpnAudit --openvpn /etc/openvpn/server.conf
+./OVpnAudit --wireguard /etc/wireguard/wg0.conf --min-severity medium
+./OVpnAudit --ipsec /etc/ipsec.conf --ipsec /etc/ipsec.secrets
+./OVpnAudit client.ovpn wg1.conf
+./OVpnAudit --scan --sarif out.sarif --fail-on high
+./OVpnAudit --list-rules --format md
 ./OVpnAudit --demo
 ./OVpnAudit --help
 ```
