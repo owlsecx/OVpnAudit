@@ -1,0 +1,13 @@
+#!/usr/bin/env xdg-open
+
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=OVpnAudit
+Comment=Offline OpenVPN / WireGuard / IPsec configuration auditor
+Exec=OVpnAudit
+Icon=/usr/share/icons/Owl.png
+Terminal=true
+Categories=ONet;
+Keywords=OVpnAudit;owlsec;security;vpn;openvpn;wireguard;ipsec;strongswan;audit;
+StartupNotify=true
