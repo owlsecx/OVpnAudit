@@ -149,6 +149,19 @@ def cross_checks(targets: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
                      )
     return F
 
+def summarise(targets: List[Dict[str, Any]]) -> Dict[str, Any]:
+    allf = [f for t in targets for f in t["findings"]]
+    counts = {s: sum(1 for f in allf if f["severity"] == s) for s in SEVERITIES[:-1]}
+    scored = [t for t in targets if t["tech"] in ANALYZERS]
+    overall = int(sum(t["score"] for t in scored) / len(scored)) if scored else 100
+    worst = min((t["score"] for t in scored), default=100)
+    g = _letter(min(overall, worst + 15))
+    if counts["critical"] and g not in ("E", "F"):
+        g = "E"
+    return {"files": len(targets), "audited": len(scored), "findings": len(allf),
+            "counts": counts, "score": overall, "grade": g,
+            "by_tech": {k: sum(1 for t in targets if t["tech"] == k) for k in ANALYZERS}}
+
 def build_report(targets: List[Dict[str, Any]], scope: str = "") -> Dict[str, Any]:
     extra = cross_checks(targets)
     if extra:
@@ -159,22 +172,12 @@ def build_report(targets: List[Dict[str, Any]], scope: str = "") -> Dict[str, An
             if t["file"] in by_file:
                 t["findings"] = dedupe(t["findings"] + by_file[t["file"]])
                 finalize_target(t)
-    allf = [f for t in targets for f in t["findings"]]
-    counts = {s: sum(1 for f in allf if f["severity"] == s) for s in SEVERITIES[:-1]}
-    scored = [t for t in targets if t["tech"] in ANALYZERS]
-    overall = int(sum(t["score"] for t in scored) / len(scored)) if scored else 100
-    worst = min((t["score"] for t in scored), default=100)
-    g = _letter(min(overall, worst + 15))
-    if counts["critical"] and g not in ("E", "F"):
-        g = "E"
     return {
         "tool": "OVpnAudit", "version": __version__, "author": __author__,
         "website": __website__, "generated": stamp(), "generated_utc": stamp(utc=True),
         "host": os.uname().nodename if hasattr(os, "uname") else "",
         "scope": scope, "targets": targets,
-        "summary": {"files": len(targets), "audited": len(scored), "findings": len(allf),
-                    "counts": counts, "score": overall, "grade": g,
-                    "by_tech": {k: sum(1 for t in targets if t["tech"] == k) for k in ANALYZERS}},
+        "summary": summarise(targets),
     }
 
 def filter_report(rep: Dict[str, Any], min_sev: str) -> Dict[str, Any]:

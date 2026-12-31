@@ -1,6 +1,7 @@
 
 
 from __future__ import annotations
+from .accepted import accepted_text
 from .deps import Any, Dict, List, Path
 from .audit import grade_color
 from .config import CONFIG
@@ -89,6 +90,7 @@ def render_report(rep: Dict[str, Any], min_sev: str = "info", verbose: bool = Tr
         for i, f in enumerate(top, 1):
             print(f"  │ {i}. {sev_label(f['severity'])} {f['title']}  {color('(' + Path(f['file']).name + ')', C.DIM)}")
             print("  │      " + color(f["fix"], C.GREEN))
+    print(accepted_text(rep), end="")
 
 def top_actions(rep: Dict[str, Any], n: int = 5) -> List[Dict[str, Any]]:
     seen = set()

@@ -1,6 +1,10 @@
 
 
 from __future__ import annotations
+from .compare import DIFF_FORMATS, compare_reports, read_report, render_diff
+from .recognise import why_unknown
+from .accepted import load_accepted
+from .accepted import apply_accepted
 from .deps import Any, Dict, Optional, Path, hashlib, re, time
 from .audit import audit_file, build_report, detect_tech, grade_color
 from .config import CONFIG, _CONFIG_FILE, _DEFAULT_CONFIG, save_config
@@ -36,7 +40,21 @@ def _ask_path(prompt: str) -> Optional[Path]:
         return None
     return fp
 
+def _without_accepted(rep: Dict[str, Any]) -> Dict[str, Any]:
+    """Leave out what the list of the settings accepts."""
+    if CONFIG.get("accept_file"):
+        try:
+            rep = apply_accepted(rep, load_accepted(CONFIG["accept_file"]))
+        except (OSError, ValueError) as e:
+            err("Accepted list not used: " + str(e))
+    return dict(rep, min_severity=CONFIG.get("min_severity", "info"))
+
+
 def _show(rep: Dict[str, Any], label: str) -> None:
+    if not rep["summary"]["audited"] or all(why_unknown(Path(t["file"])) for t in rep["targets"]):
+        err("Not graded: no VPN setting in it.")
+        return
+    rep = _without_accepted(rep)
     render_report(rep, CONFIG.get("min_severity", "info"))
     _remember(rep)
     offer_export(rep, label)
@@ -176,6 +194,23 @@ def module_compare() -> None:
         print(f"  │ {color('+', C.RED)} {sev_label(f['severity'])} {f['rule']} {f['title']}")
     if not new:
         print("  │ " + color("(none)", C.DIM))
+
+def module_compare_reports() -> None:
+    print_header("Compare two reports")
+    info("Two JSON reports of OVpnAudit; a line that only moved is no difference.")
+    old = ask("Older report")
+    new = ask("Newer report") if old else ""
+    if not new:
+        err("No path entered.")
+        return
+    try:
+        diff = compare_reports(read_report(old), read_report(new))
+    except (OSError, ValueError) as e:
+        err(str(e))
+        return
+    render_diff(diff)
+    offer_save(DIFF_FORMATS["html"](diff), "ovpnaudit-comparison.html")
+
 
 def module_settings() -> None:
     while True:

@@ -71,7 +71,7 @@ PrivateKey = <wg genkey>
 SaveConfig = false
 
 [Peer]
-# laptop-khaled
+# laptop-alice
 PublicKey = <peer public key>
 PresharedKey = <wg genpsk — unique per peer>
 AllowedIPs = 10.66.0.2/32, fd66::2/128

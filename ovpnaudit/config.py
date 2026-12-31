@@ -12,6 +12,7 @@ _APP_DIR      = Path.home() / "OVpnAudit"
 _CONFIG_FILE  = _APP_DIR / "config.json"
 
 _DEFAULT_CONFIG: Dict[str, Any] = {
+    "accept_file":      "",
     "scan_root":        "/",
     "min_severity":     "info",
     "psk_min_length":   20,

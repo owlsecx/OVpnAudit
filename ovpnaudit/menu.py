@@ -1,6 +1,7 @@
 
 
 from __future__ import annotations
+from .interactive import module_compare_reports
 from .deps import sys, time
 from .constants import __website__
 from .demo import run_demo
@@ -24,6 +25,7 @@ _MENU_ITEMS = [
     ("10", C.BLUE,    "Rule Catalogue",      "CWE / MITRE mapped checks"),
     ("11", C.BLUE,    "Export Last Report",  "TXT / MD / JSON / CSV / SARIF"),
     ("12", C.BLUE,    "Demo / Self-Test",    "weak vs. hardened sample set"),
+    ("C",  C.CYAN,    "Compare Reports",     "what is new, what was resolved"),
     ("S",  C.YELLOW,  "Settings",            "severity floor, PSK length ..."),
     ("A",  C.YELLOW,  "About",               "version & scoring model"),
     ("X",  C.RED,     "Exit",                ""),
@@ -42,6 +44,7 @@ _DISPATCH = {
     "10": module_rules,
     "11": module_export_last,
     "12": lambda: run_demo(True),
+    "C":  module_compare_reports,
     "S":  module_settings,
     "A":  module_about,
 }

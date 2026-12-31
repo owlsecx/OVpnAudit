@@ -1,6 +1,16 @@
 
 
 from __future__ import annotations
+from .recognise import why_unknown
+from .compare import show_diff
+from .compare import read_report
+from .compare import compare_reports
+from .accepted import apply_accepted
+from .accepted import load_accepted
+from .ui import _strip_ansi
+import io
+import contextlib
+from . import ui
 from .deps import List, Optional, Path, Tuple, argparse, csv, io, json, sys
 from .audit import filter_report, worst_severity
 from .config import CONFIG
@@ -28,6 +38,8 @@ _EPILOG = """examples:
   OVpnAudit client.ovpn wg1.conf                  auto-detect files / dirs
   OVpnAudit --scan --sarif out.sarif --fail-on high
   OVpnAudit --list-rules --format md
+  OVpnAudit /etc/openvpn -o report.html --accept accepted.json
+  OVpnAudit /etc/openvpn --baseline old.json      what is new, what was resolved
   OVpnAudit --demo                                self-test (exit 3 on miss)
 
 exit codes: 0 ok · 1 error · 2 --fail-on threshold hit · 3 demo missed a detection
@@ -68,7 +80,6 @@ def rules_listing(fmt: str = "txt", tech: str = "all") -> str:
                      r["mitre"].ljust(11) + r["title"] for k, r in items)
 
 def cli_main(argv: Optional[List[str]] = None) -> int:
-    global _NO_COLOR
     parser = argparse.ArgumentParser(
         prog="OVpnAudit", epilog=_EPILOG, formatter_class=argparse.RawDescriptionHelpFormatter,
         description="OVpnAudit — offline OpenVPN / WireGuard / IPsec configuration auditor")
@@ -85,10 +96,15 @@ def cli_main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("-f", "--format", choices=list(EXPORTERS), help="print report to stdout in this format")
     parser.add_argument("-o", "--output", metavar="FILE", help="write --format output to FILE")
     parser.add_argument("--txt", metavar="FILE", help="export TXT report")
+    parser.add_argument("--accept", metavar="FILE", help="JSON list of accepted findings (see the README)")
+    parser.add_argument("--baseline", metavar="OLD.json",
+                        help="audit, then show what is new and what was resolved since a saved report")
+    parser.add_argument("--compare", nargs=2, metavar=("OLD.json", "NEW.json"), help="compare two saved reports")
     parser.add_argument("--md", metavar="FILE", help="export Markdown report")
     parser.add_argument("--json", metavar="FILE", help="export JSON report")
     parser.add_argument("--csv", metavar="FILE", help="export CSV report")
     parser.add_argument("--sarif", metavar="FILE", help="export SARIF 2.1.0 report")
+    parser.add_argument("--html", metavar="FILE", help="export HTML report")
     parser.add_argument("--list-rules", action="store_true", help="print the rule catalogue")
     parser.add_argument("--tech", choices=["all", "openvpn", "wireguard", "ipsec", "generic"], default="all",
                         help="filter for --list-rules")
@@ -104,12 +120,21 @@ def cli_main(argv: Optional[List[str]] = None) -> int:
     args = parser.parse_args(argv)
 
     if args.no_color:
-        _NO_COLOR = True
+        ui._NO_COLOR = True
     if args.psk_min:
         CONFIG["psk_min_length"] = max(1, args.psk_min)
     if args.no_perms:
         CONFIG["check_perms"] = False
 
+    by_name = Path(args.output).suffix.lower().lstrip(".") if args.output else ""
+    fmt = args.format or (by_name if by_name in EXPORTERS else "txt")
+    if args.compare:
+        try:
+            diff = compare_reports(*(read_report(p) for p in args.compare))
+        except (OSError, ValueError) as e:
+            print(f"[ERROR] {e}", file=sys.stderr)
+            return 1
+        return show_diff(diff, fmt, args.output, args.fail_on or CONFIG.get("fail_on", "none"), _emit)
     if args.list_rules:
         return _emit(rules_listing(args.format or "txt", args.tech), args.output)
     if args.template:
@@ -123,7 +148,12 @@ def cli_main(argv: Optional[List[str]] = None) -> int:
             return 1
         return _emit(mask_text(text), args.output)
     if args.demo:
-        return run_demo(verbose=True)
+        if not args.output:
+            return run_demo(verbose=True)
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = run_demo(verbose=True)
+        return _emit(_strip_ansi(buf.getvalue()), args.output) or rc
 
     items: List[Tuple[Path, Optional[str]]] = []
     for f in args.openvpn:
@@ -153,17 +183,46 @@ def cli_main(argv: Optional[List[str]] = None) -> int:
     if missing and len(missing) == len(items):
         return 1
 
+    skipped = [(str(p), why) for p, _ in items for why in [why_unknown(p)] if why]
+    named = {str(Path(p).expanduser()) for p in args.openvpn + args.wireguard + args.ipsec + args.paths}
+    for p, why in skipped:
+        if p not in missing:
+            print(("[ERROR] " if p in named else "[!] skipped, ") + f"not graded: {p} ({why})", file=sys.stderr)
+    items = [i for i in items if str(i[0]) not in dict(skipped)]
+    if not items:
+        return 1
+    accepted = []
+    if args.accept or CONFIG.get("accept_file"):
+        try:
+            accepted = load_accepted(args.accept or CONFIG["accept_file"])
+        except (OSError, ValueError) as e:
+            print(f"[ERROR] {e}", file=sys.stderr)
+            return 1
     rep = audit_paths(items, scope=", ".join(scope_parts))
+    if not rep["summary"]["audited"]:
+        print("[ERROR] nothing to audit: no VPN configuration recognised", file=sys.stderr)
+        return 1
+    if accepted:
+        rep = apply_accepted(rep, accepted)
     min_sev = args.min_severity or CONFIG.get("min_severity", "info")
     view = filter_report(rep, min_sev)
-    rc = 0
-    exports = {"txt": args.txt, "md": args.md, "json": args.json, "csv": args.csv, "sarif": args.sarif}
+    view = dict(view, min_severity=min_sev)
+    if args.baseline:
+        try:
+            diff = compare_reports(read_report(args.baseline), view)
+        except (OSError, ValueError) as e:
+            print(f"[ERROR] {e}", file=sys.stderr)
+            return 1
+        return show_diff(diff, fmt, args.output, args.fail_on or CONFIG.get("fail_on", "none"), _emit)
+    rc = 1 if any(p in named for p, _ in skipped) else 0
+    exports = {"txt": args.txt, "md": args.md, "json": args.json, "csv": args.csv, "sarif": args.sarif,
+               "html": args.html}
     for k, dest in exports.items():
         if dest:
             if _emit(EXPORTERS[k][0](view), dest):
                 rc = 1
-    if args.format:
-        if _emit(EXPORTERS[args.format][0](view), args.output):
+    if args.format or args.output:
+        if _emit(EXPORTERS[fmt][0](view), args.output):
             rc = 1
     elif args.quiet:
         render_summary(view)
